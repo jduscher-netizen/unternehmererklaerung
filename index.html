@@ -116,6 +116,7 @@ select{
 #result .file{
   display:flex;align-items:center;gap:12px;padding:12px 14px;
   background:var(--sui-bg-subtle);border:1px solid var(--sui-border);border-radius:var(--sui-r-2);font-size:var(--sui-fs-15);font-weight:500;
+  width:100%;min-height:var(--sui-control);color:var(--sui-fg);font-family:inherit;text-align:left;cursor:pointer;
 }
 #result .file svg{width:18px;height:18px;stroke:var(--sui-ok);flex-shrink:0}
 
@@ -476,11 +477,21 @@ async function fillTemplate(b64, fields, dropdownVal){
   return await pdf.save();
 }
 
+/* Fertige PDFs im gemeinsamen Fenster aller Apps (schuler-ui, Jan 20.11.2026): Ansehen, Speichern, Teilen.
+   Vorher wurden sie nur heruntergeladen. Zwei Erklärungen kommen nacheinander. */
+let erzeugt = [];
 function download(bytes, name){
-  const url = URL.createObjectURL(new Blob([bytes], {type:"application/pdf"}));
-  const a = document.createElement("a");
-  a.href = url; a.download = name; a.click();
-  setTimeout(()=>URL.revokeObjectURL(url), 5000);
+  erzeugt.push(new File([bytes], name, {type:"application/pdf"}));
+}
+function zeigen(dateien){
+  const [erste, ...rest] = dateien;
+  if(!erste) return;
+  if(!(window.SchulerUI && SchulerUI.pdfFenster)){
+    const a = document.createElement("a"); a.href = URL.createObjectURL(erste); a.download = erste.name; a.click();
+    return zeigen(rest);
+  }
+  let weiter = true;
+  SchulerUI.pdfFenster(erste, { zu: ()=>{ if(weiter){ weiter = false; zeigen(rest); } } });
 }
 
 $("btn_generate").addEventListener("click", async ()=>{
@@ -510,6 +521,7 @@ $("btn_generate").addEventListener("click", async ()=>{
   };
   const nn = $("f_nachname").value.trim();
   const made = [];
+  erzeugt = [];
   try{
     if(wantF){
       const bytes = await fillTemplate(TPL_FENSTER, {...common,
@@ -529,7 +541,10 @@ $("btn_generate").addEventListener("click", async ()=>{
     $("generr").textContent = "Fehler beim Erzeugen: "+err.message; return;
   }
   const ICON_F = `<svg fill="none" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"/></svg>`;
-  $("resultfiles").innerHTML = made.map(n=>`<div class="file">${ICON_F}${n}</div>`).join("");
+  $("resultfiles").innerHTML = made.map((n,i)=>`<button type="button" class="file" data-datei="${i}">${ICON_F}${n}</button>`).join("");
+  const fertig = erzeugt.slice();
+  $("resultfiles").querySelectorAll("[data-datei]").forEach(b=>b.addEventListener("click", ()=>zeigen([fertig[+b.dataset.datei]])));
+  zeigen(fertig);
   $("result").style.display="block"; $("step3").style.display="block";
   $("step3").scrollIntoView({behavior:"smooth"});
 });

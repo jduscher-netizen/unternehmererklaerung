@@ -10,6 +10,7 @@
      SchulerUI.kontoKnopf({ name, rolle, abmelden, version, eintraege, leiste })
      SchulerUI.logo()                                    → <img> mit dem Schuler-Logo
      SchulerUI.darstellung.wahl() / .setzen('geraet'|'hell'|'dunkel')
+     SchulerUI.pdfFenster(datei)                         → fertiges PDF: Ansehen, Speichern, Teilen, Schließen
    Bei jedem Wechsel der Darstellung feuert document das Ereignis „schuler-darstellung“. */
 (function () {
   'use strict';
@@ -242,6 +243,59 @@
     return Promise.resolve().then(aufgabe).finally(function () { knopf.disabled = false; knopf.removeAttribute('aria-busy'); });
   }
 
+  /* ── Fertiges PDF (Jan 20.11.2026) ──
+     Vorher öffnete jede App sofort das Teilen-Menü, sobald das Gerät teilen kann (PC und iPad), oder lud nur
+     herunter; Ansehen und Speichern gingen dann nicht. Jetzt für alle PDFs dasselbe Fenster:
+     Ansehen und Speichern sind echte Links (ein Fingertipp öffnet sie auch am iPad, auch nach langem Erzeugen),
+     Teilen erscheint nur, wenn das Gerät Dateien teilen kann. datei: File, oder Blob mit name.
+     optionen: name, titel, benutzt(art) mit 'ansehen' | 'speichern' | 'teilen', zu() beim Schließen. */
+  var pdfOffen = null;
+  function pdfZu() {
+    if (!pdfOffen) return;
+    var o = pdfOffen; pdfOffen = null;
+    o.schleier.remove();
+    if (o.zu) o.zu();
+    document.removeEventListener('keydown', o.taste);
+    // Erst später freigeben: ein gerade geöffneter Tab lädt die Datei womöglich noch
+    setTimeout(function () { URL.revokeObjectURL(o.url); }, 60000);
+  }
+  function pdfFenster(datei, optionen) {
+    optionen = optionen || {};
+    var name = optionen.name || datei.name || 'Dokument.pdf';
+    if (!/\.pdf$/i.test(name)) name += '.pdf';
+    var f = datei instanceof File && datei.name === name ? datei : new File([datei], name, { type: 'application/pdf' });
+    pdfZu();
+    var url = URL.createObjectURL(f);
+    var teilen = typeof navigator.canShare === 'function' && navigator.share && navigator.canShare({ files: [f] });
+    var schleier = el(
+      '<div class="sui-datei-schleier" role="dialog" aria-modal="true" aria-label="' + esc(name) + '">' +
+        '<div class="sui-datei-blatt">' +
+          '<h3 class="sui-datei-titel">' + esc(optionen.titel || name.replace(/\.pdf$/i, '')) + '</h3>' +
+          '<div class="sui-datei-knoepfe">' +
+            '<a class="sui-datei-knopf sui-haupt" href="' + url + '" target="_blank" rel="noopener">Ansehen</a>' +
+            '<a class="sui-datei-knopf" href="' + url + '" download="' + esc(name) + '">Speichern</a>' +
+            (teilen ? '<button type="button" class="sui-datei-knopf" data-sui-teilen>Teilen</button>' : '') +
+            '<button type="button" class="sui-datei-knopf sui-leer" data-sui-zu>Schließen</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+    schleier.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t === schleier || (t.closest && t.closest('[data-sui-zu]'))) return pdfZu();
+      var benutzt = optionen.benutzt || function () {};
+      var link = t.closest && t.closest('a[href]');
+      if (link) benutzt(link.hasAttribute('download') ? 'speichern' : 'ansehen');
+      // Teilen direkt aus dem Fingertipp, sonst lässt das Gerät das Menü nicht zu
+      if (t.closest && t.closest('[data-sui-teilen]'))
+        navigator.share({ files: [f], title: name }).then(function () { benutzt('teilen'); }, function () {});
+    });
+    var taste = function (e) { if (e.key === 'Escape') pdfZu(); };
+    document.addEventListener('keydown', taste);
+    document.body.appendChild(schleier);
+    pdfOffen = { schleier: schleier, url: url, taste: taste, zu: optionen.zu };
+  }
+
   /* ── Oberkante in der Home-Bildschirm-App ──
      iPadOS legt dort einen Weichzeichner über den oberen Rand; Logo und Kopfzeile wirken darunter
      verwischt. Eine fest positionierte, volle Fläche an der Oberkante (mind. 16 px, 4 px reichen nicht)
@@ -298,5 +352,5 @@
   }
   if (document.body) oberkanteEinrichten(); else document.addEventListener('DOMContentLoaded', oberkanteEinrichten);
 
-  window.SchulerUI = { APPS: APPS, icon: icon, darstellung: darstellung, appKnopf: appKnopf, appsLeistenKnopf: appsLeistenKnopf, kontoKnopf: kontoKnopf, logo: logo, schliessen: schliessen, einmal: einmal, basis: BASIS };
+  window.SchulerUI = { APPS: APPS, icon: icon, darstellung: darstellung, appKnopf: appKnopf, appsLeistenKnopf: appsLeistenKnopf, kontoKnopf: kontoKnopf, logo: logo, schliessen: schliessen, einmal: einmal, pdfFenster: pdfFenster, pdfZu: pdfZu, basis: BASIS };
 })();
