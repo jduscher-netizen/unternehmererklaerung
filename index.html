@@ -461,8 +461,14 @@ function requireVal(el, ok){
   return ok;
 }
 
-async function fillTemplate(b64, fields, dropdownVal){
+async function fillTemplate(b64, fields, dropdownVal, titel){
   const pdf = await PDFLib.PDFDocument.load(b64ToBytes(b64));
+  /* Titel = Dateiname ohne .pdf (Jan 11.12.2026): Drucken und Speichern aus der Ansicht schlagen sonst
+     eine Zufallskennung als Namen vor. showInWindowTitleBar zeigt ihn auch im Fenster der Ansicht. */
+  pdf.setTitle(titel, {showInWindowTitleBar:true});
+  pdf.setAuthor("Haustüren & Fenster Schuler");
+  pdf.setCreator("Haustüren & Fenster Schuler");
+  pdf.setProducer("Haustüren & Fenster Schuler");
   const form = pdf.getForm();
   for(const [k,v] of Object.entries(fields)){
     const tf = form.getTextField(k);
@@ -524,17 +530,17 @@ $("btn_generate").addEventListener("click", async ()=>{
   erzeugt = [];
   try{
     if(wantF){
+      const name = `Unternehmererklärung_Fenster_${nn}.pdf`;
       const bytes = await fillTemplate(TPL_FENSTER, {...common,
         "U-Wert": $("f_uw").value.trim(), "Bautiefe": $("f_bt_f").value.trim(), "Ud-Wert": $("f_ug").value.trim(),
-      }, $("f_mat_f").value);
-      const name = `Unternehmererklärung_Fenster_${nn}.pdf`;
+      }, $("f_mat_f").value, name.replace(/\.pdf$/,""));
       download(bytes, name); made.push(name);
     }
     if(wantH){
+      const name = `Unternehmererklärung_Haustür_${nn}.pdf`;
       const bytes = await fillTemplate(TPL_HAUSTUER, {...common,
         "Kunststoff": $("f_ud").value.trim(), "Kunststoffsss": $("f_bt_h").value.trim(),
-      }, $("f_mat_h").value);
-      const name = `Unternehmererklärung_Haustür_${nn}.pdf`;
+      }, $("f_mat_h").value, name.replace(/\.pdf$/,""));
       download(bytes, name); made.push(name);
     }
   }catch(err){

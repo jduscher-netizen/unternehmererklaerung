@@ -259,6 +259,54 @@
     // Erst später freigeben: ein gerade geöffneter Tab lädt die Datei womöglich noch
     setTimeout(function () { URL.revokeObjectURL(o.url); }, 60000);
   }
+
+  /* ── Ansehen unter dem richtigen Dateinamen (Jan 11.12.2026) ──
+     Aus einer blob:-Adresse heraus gedruckt oder gespeichert hieß die Datei wie eine Zufallskennung.
+     Der Service Worker pdf-datei.js liefert die Datei unter …/datei/<kennung>/<Dateiname>.pdf aus dem
+     Zwischenspeicher dieses Geräts, mit dem Namen im Kopf der Antwort. Nicht in der Home-Bildschirm-App
+     auf iPad/iPhone: deren Fenster für Links teilt den Zwischenspeicher womöglich nicht, dort bleibt blob:
+     (der Titel im PDF benennt die Datei dann beim Drucken). */
+  var PDF_SPEICHER = 'schuler-pdf';
+  var pdfDienst = null;
+  function pdfDienstStarten() {
+    if (pdfDienst || !('serviceWorker' in navigator) || !window.isSecureContext || !window.caches) return;
+    if (window.navigator.standalone) return;
+    pdfDienst = navigator.serviceWorker.register(BASIS + 'pdf-datei.js', { scope: BASIS }).then(function (reg) {
+      if (reg.active) return reg;
+      return new Promise(function (fertig) {
+        var w = reg.installing || reg.waiting;
+        if (!w) return fertig(null);
+        w.addEventListener('statechange', function () { if (w.state === 'activated') fertig(reg); });
+      });
+    }).catch(function () { return null; });
+  }
+  function ascii(name) {
+    return name.replace(/[äÄöÖüÜß]/g, function (c) { return { 'ä': 'ae', 'Ä': 'Ae', 'ö': 'oe', 'Ö': 'Oe', 'ü': 'ue', 'Ü': 'Ue', 'ß': 'ss' }[c]; })
+      .replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  }
+  // Gibt die Adresse mit Dateinamen zurück, oder null (dann bleibt blob:)
+  function pdfBenannt(f, name) {
+    if (!pdfDienst) return Promise.resolve(null);
+    return pdfDienst.then(function (reg) {
+      if (!reg) return null;
+      var jetzt = Date.now();
+      var url = new URL('datei/' + jetzt.toString(36) + Math.random().toString(36).slice(2, 6) + '/' + encodeURIComponent(name), BASIS).href;
+      return caches.open(PDF_SPEICHER).then(function (c) {
+        // Ältere Dateien nach einem Tag wegräumen
+        c.keys().then(function (alle) {
+          alle.forEach(function (r) {
+            var k = /\/datei\/([0-9a-z]+?)[0-9a-z]{4}\//.exec(r.url);
+            if (k && jetzt - parseInt(k[1], 36) > 864e5) c.delete(r);
+          });
+        });
+        return c.put(url, new Response(f, { headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': 'inline; filename="' + ascii(name) + '"; filename*=UTF-8\'\'' + encodeURIComponent(name),
+          'Cache-Control': 'no-store'
+        } })).then(function () { return url; });
+      });
+    }).catch(function () { return null; });
+  }
   function pdfFenster(datei, optionen) {
     optionen = optionen || {};
     var name = optionen.name || datei.name || 'Dokument.pdf';
@@ -293,7 +341,11 @@
     var taste = function (e) { if (e.key === 'Escape') pdfZu(); };
     document.addEventListener('keydown', taste);
     document.body.appendChild(schleier);
-    pdfOffen = { schleier: schleier, url: url, taste: taste, zu: optionen.zu };
+    var offen = pdfOffen = { schleier: schleier, url: url, taste: taste, zu: optionen.zu };
+    // „Ansehen“ auf die Adresse mit Dateinamen umstellen, sobald sie bereitliegt
+    pdfBenannt(f, name).then(function (benannt) {
+      if (benannt && pdfOffen === offen) schleier.querySelector('.sui-haupt').href = benannt;
+    });
   }
 
   /* ── Oberkante in der Home-Bildschirm-App ──
@@ -353,4 +405,5 @@
   if (document.body) oberkanteEinrichten(); else document.addEventListener('DOMContentLoaded', oberkanteEinrichten);
 
   window.SchulerUI = { APPS: APPS, icon: icon, darstellung: darstellung, appKnopf: appKnopf, appsLeistenKnopf: appsLeistenKnopf, kontoKnopf: kontoKnopf, logo: logo, schliessen: schliessen, einmal: einmal, pdfFenster: pdfFenster, pdfZu: pdfZu, basis: BASIS };
+  pdfDienstStarten();
 })();
