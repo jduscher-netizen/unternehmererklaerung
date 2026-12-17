@@ -265,12 +265,21 @@
      Der Service Worker pdf-datei.js liefert die Datei unter …/datei/<kennung>/<Dateiname>.pdf aus dem
      Zwischenspeicher dieses Geräts, mit dem Namen im Kopf der Antwort. Nicht in der Home-Bildschirm-App
      auf iPad/iPhone: deren Fenster für Links teilt den Zwischenspeicher womöglich nicht, dort bleibt blob:
-     (der Titel im PDF benennt die Datei dann beim Drucken). */
+     (der Titel im PDF benennt die Datei dann beim Drucken).
+     Nicht in Chrome und Edge (Jan 17.12.2026: „speichert es als HTM“): deren PDF-Ansicht lädt die Datei
+     beim Speichern am Service Worker vorbei neu vom Server, und der kennt …/datei/ nicht und schickt die
+     Startseite der App. Dort bleibt Ansehen bei blob: (immer das echte PDF, Name beim Drucken aus dem
+     PDF-Titel); den richtigen Dateinamen gibt der Knopf „Speichern“ im Fenster. */
   var PDF_SPEICHER = 'schuler-pdf';
   var pdfDienst = null;
+  function istChromium() {
+    var d = navigator.userAgentData;
+    var marke = d && d.brands && d.brands.some(function (b) { return /Chromium|Edge|Chrome/.test(b.brand); });
+    return !!marke || /\b(Chrome|Chromium|Edg|EdgA)\//.test(navigator.userAgent);
+  }
   function pdfDienstStarten() {
     if (pdfDienst || !('serviceWorker' in navigator) || !window.isSecureContext || !window.caches) return;
-    if (window.navigator.standalone) return;
+    if (window.navigator.standalone || istChromium()) return;
     pdfDienst = navigator.serviceWorker.register(BASIS + 'pdf-datei.js', { scope: BASIS }).then(function (reg) {
       if (reg.active) return reg;
       return new Promise(function (fertig) {
